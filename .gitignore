@@ -1,8 +1,23 @@
-output/
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Env / secrets
 .env
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+
+# InfraGen workspace state (generated per user project, not this repo)
 .infragen/
-*.md
-!README.md
-test_scripts/
+
+# Terraform (in case of local experiments)
+.terraform/
+*.tfstate
+*.tfstate.backup
