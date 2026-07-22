@@ -11,9 +11,15 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 
-# Load .env from the current working directory (the user's project) or home.
+# Load the first .env found, in priority order (already-set vars always win):
+# 1. the user's project: walk up from the current working directory
+#    (find_dotenv's DEFAULT walks up from this source file instead, which only
+#    works for editable installs - from PyPI, config.py lives in site-packages)
+# 2. this package's repo root (dev convenience for editable installs)
+# 3. a global ~/.infragen.env
+load_dotenv(find_dotenv(usecwd=True))
 load_dotenv()
 load_dotenv(Path.home() / ".infragen.env")
 
