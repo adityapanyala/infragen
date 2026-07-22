@@ -2,27 +2,62 @@
 
 Multi-agent CLI that takes a plain-English description of your app and deploys it to the **AWS or GCP free tier** — generates Terraform, provisions infrastructure, and pushes your code, with a review-and-confirm gate before anything runs.
 
-> ⚠️ Work in progress — being built phase by phase.
+```
+$ infragen deploy
+detected: react frontend at ./frontend; fastapi backend at ./backend
+tf_write: attempt 1 generated 219 lines of HCL
+guardrail: PASS, 0 warning(s)
+validate: PASS
++--------------------------- review before deploy ---------------------------+
+| terraform plan: 10 to add, 0 to change, 0 to destroy                       |
+|   aws_instance.backend (created)                                           |
+|   aws_s3_bucket.frontend (created)  ...                                    |
+| free tier: all resources within free tier limits                           |
+| deploy steps:                                                              |
+|   1. build frontend (react)                                                |
+|   2. upload frontend to s3://...                                           |
+|   3. copy backend code to ubuntu@...                                       |
+|   4. install dependencies and start fastapi on port 8000                   |
+| estimated monthly cost: $0.00 (free tier)                                  |
++----------------------------------------------------------------------------+
+Deploy this? [y/N]:
+```
 
-## Install (development)
+## Why
+
+Free-tier users get surprise bills from two things: resources that were never free (NAT gateways, oversized instances) and forgotten resources left running. InfraGen guards both ends: a **deterministic free-tier auditor** checks every generated resource against hardcoded limit tables (an LLM can miss a paid instance type; a dict lookup can't), and `infragen destroy` tears everything down from tracked state.
+
+## Install
 
 ```bash
-git clone https://github.com/adityapanyala/infragen.git
-cd infragen
-pip install -e ".[dev]"
-cp .env.example .env   # add your free Groq API key
+pip install -e ".[dev]"        # from a clone (PyPI release planned)
+cp .env.example .env           # add your free Groq API key (console.groq.com/keys)
+infragen doctor                # verify terraform + aws/gcloud are ready
 ```
+
+Prerequisites: Python 3.11+, [Terraform](https://developer.hashicorp.com/terraform/install), and an authenticated `aws` or `gcloud` CLI.
 
 ## Usage
 
 ```bash
-infragen              # interactive REPL
-infragen deploy       # scan project → generate Terraform → review → deploy
-infragen destroy      # tear down (with confirmation)
-infragen doctor       # check terraform/aws/gcloud prerequisites
-infragen --help
+infragen                        # REPL: describe infra, get audited Terraform
+infragen deploy                 # scan project -> generate -> review -> deploy
+infragen deploy --dry-run       # everything except apply (CI-friendly)
+infragen destroy                # tear down everything (with confirmation)
+infragen explain ./main.tf      # plain-English explanation of any Terraform
+infragen translate ./ --to gcp  # convert AWS Terraform to GCP (or vice versa)
+infragen validate ./            # terraform validate + free-tier audit + tflint
+infragen doctor                 # prerequisite checks
 ```
+
+Supported app patterns (any combination): static frontends (React/Vue/Next/plain) on S3 or Cloud Storage, Python backends (FastAPI/Flask/Django) on EC2 or Compute Engine. All artifacts and state live in `.infragen/` inside your project, so redeploys update the same stack.
 
 ## How it works
 
-A team of LLM agents (running on Groq's free tier) collaborate: a project scanner detects your framework, a Terraform writer generates HCL, a **deterministic free-tier guardrail** blocks anything that would cost money, a validator loops until `terraform validate` passes, and a review gate shows you the real `terraform plan` output before you confirm.
+A LangGraph state machine (running on Groq's free LLM tier) drives generation: a **TF writer** produces HCL, a **deterministic guardrail** blocks anything outside free-tier limits (feeding precise substitutions back for a rewrite), and a **validator** loops `terraform validate` errors back until clean — max 3 attempts. Deployment steps are built deterministically from the scanned app spec plus real terraform outputs, and the review panel is backed by actual `terraform plan` output, never an LLM's summary of intent.
+
+## Development
+
+```bash
+python -m pytest tests/ -q     # unit tests (no API key needed)
+```

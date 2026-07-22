@@ -6,10 +6,21 @@ instead of crashing.
 
 from __future__ import annotations
 
+import sys
+
 import typer
 from rich.console import Console
 
 from infragen import __version__
+
+# Legacy Windows consoles use cp1252; LLM output can contain any Unicode.
+# Replace unencodable characters instead of crashing the whole command.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(errors="replace")
+        except (ValueError, OSError):
+            pass
 
 app = typer.Typer(
     name="infragen",
@@ -29,11 +40,6 @@ def _main(ctx: typer.Context, version: bool = typer.Option(False, "--version", h
         from infragen import repl
 
         repl.run()
-
-
-def _not_yet(feature: str, phase: int) -> None:
-    console.print(f"[yellow]{feature} is coming in Phase {phase} — not implemented yet.[/yellow]")
-    raise typer.Exit(code=1)
 
 
 @app.command()
@@ -132,6 +138,14 @@ def deploy(
     for name, value in outputs.items():
         console.print(f"  {name} = [cyan]{value}[/cyan]")
 
+    try:
+        from infragen.agents import docs_generator
+
+        readme_path = docs_generator.generate_readme(workdir, outputs)
+        console.print(f"docs written to [cyan]{readme_path}[/cyan]")
+    except Exception as err:  # docs are nice-to-have; never fail the deploy over them
+        console.print(f"[yellow]WARN[/yellow] could not generate README: {err}")
+
 
 @app.command()
 def destroy(
@@ -170,16 +184,61 @@ def destroy(
 @app.command()
 def explain(path: str = typer.Argument(..., help="Path to a .tf file or directory")) -> None:
     """Explain Terraform files in plain English."""
-    _not_yet("explain", 5)
+    from rich.markdown import Markdown
+
+    from infragen.agents import explainer
+
+    try:
+        with console.status("[dim]reading and explaining...[/dim]"):
+            summary = explainer.explain(path)
+    except FileNotFoundError as err:
+        console.print(f"[red]{err}[/red]")
+        raise typer.Exit(code=1)
+    console.print(Markdown(summary))
 
 
 @app.command()
 def translate(
     path: str = typer.Argument(..., help="Path to Terraform to translate"),
     to: str = typer.Option(..., "--to", help="Target cloud: aws or gcp"),
+    output: str = typer.Option(None, "--output", "-o", help="Directory to write the translated main.tf"),
 ) -> None:
-    """Translate Terraform between AWS and GCP."""
-    _not_yet("translate", 5)
+    """Translate Terraform between AWS and GCP (result is free-tier audited)."""
+    from pathlib import Path
+
+    from rich.panel import Panel
+    from rich.syntax import Syntax
+
+    from infragen.agents import translator
+
+    if to not in {"aws", "gcp"}:
+        console.print("[red]--to must be aws or gcp[/red]")
+        raise typer.Exit(code=2)
+
+    try:
+        with console.status("[dim]translating...[/dim]"):
+            result = translator.translate(path, to)
+    except FileNotFoundError as err:
+        console.print(f"[red]{err}[/red]")
+        raise typer.Exit(code=1)
+
+    console.print(Panel(
+        Syntax(result.hcl, "terraform", word_wrap=True),
+        title=f"translated to {to}",
+        border_style="green" if result.audit.passed else "red",
+    ))
+    for finding in result.audit.violations:
+        console.print(f"[red]FAIL[/red] {finding.resource_address}: {finding.message}")
+    for finding in result.audit.warnings:
+        console.print(f"[yellow]WARN[/yellow] {finding.resource_address}: {finding.message}")
+    if result.audit.passed:
+        console.print("[green]PASS[/green] free-tier audit")
+
+    out_dir = Path(output) if output else Path(path).parent / f"translated-{to}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / "main.tf"
+    out_file.write_text(result.hcl, encoding="utf-8")
+    console.print(f"saved to [cyan]{out_file}[/cyan]")
 
 
 @app.command()
