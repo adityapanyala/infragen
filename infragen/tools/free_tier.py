@@ -111,9 +111,16 @@ def _check_resource(resource_type: str, name: str, attrs: dict) -> Finding | Non
     return None
 
 
+class HclParseError(ValueError):
+    """Raised when the input is not parseable HCL (e.g. an LLM refusal or prose)."""
+
+
 def audit_hcl(hcl_text: str) -> AuditResult:
     """Audit a single Terraform file's contents."""
-    parsed = hcl2.load(io.StringIO(hcl_text))
+    try:
+        parsed = hcl2.load(io.StringIO(hcl_text))
+    except Exception as err:  # lark raises many exception types
+        raise HclParseError(f"input is not valid HCL: {err}") from err
     result = AuditResult()
     for resource_block in parsed.get("resource", []):
         for resource_type, instances in resource_block.items():

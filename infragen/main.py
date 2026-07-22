@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import typer
 from rich.console import Console
-from rich.panel import Panel
 
 from infragen import __version__
 
@@ -27,14 +26,9 @@ def _main(ctx: typer.Context, version: bool = typer.Option(False, "--version", h
         console.print(f"infragen {__version__}")
         raise typer.Exit()
     if ctx.invoked_subcommand is None:
-        console.print(
-            Panel(
-                "[bold]InfraGen[/bold] — describe your app, deploy it to AWS/GCP free tier.\n\n"
-                "The interactive REPL arrives in Phase 3. For now, try [cyan]infragen --help[/cyan].",
-                title=f"infragen {__version__}",
-                border_style="green",
-            )
-        )
+        from infragen import repl
+
+        repl.run()
 
 
 def _not_yet(feature: str, phase: int) -> None:
