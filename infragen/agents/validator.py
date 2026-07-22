@@ -18,14 +18,15 @@ def validate_node(state: InfraGenState) -> dict:
     workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "main.tf").write_text(state["hcl"], encoding="utf-8")
 
-    if not (workdir / ".terraform").is_dir():
-        init_result = terraform.init(workdir)
-        if not init_result.ok:
-            return {
-                "validate_ok": False,
-                "feedback": [f"terraform init failed: {init_result.output[-2000:]}"],
-                "log": ["validate: terraform init failed"],
-            }
+    # Always init: each rewrite can introduce new providers (idempotent, fast
+    # when the plugin cache is warm).
+    init_result = terraform.init(workdir)
+    if not init_result.ok:
+        return {
+            "validate_ok": False,
+            "feedback": [f"terraform init failed: {init_result.output[-2000:]}"],
+            "log": ["validate: terraform init failed"],
+        }
 
     result = terraform.validate(workdir)
     if result.ok:

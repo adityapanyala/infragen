@@ -34,6 +34,14 @@ with hourly charges outside the free tier.
 - Use sensible tags/labels ("managed-by" = "infragen").
 - All resources must be deployable as-is (no placeholder ARNs; use data sources \
 or variables with defaults where a real value is required, e.g. an AMI data source).
+- Target AWS provider ~> 5.0 syntax. NEVER use removed/deprecated forms:
+  * use data "aws_subnets" (NOT "aws_subnet_ids" - removed)
+  * use resource "aws_s3_object" (NOT "aws_s3_bucket_object" - deprecated)
+  * configure bucket ACLs/website/versioning via their own resources \
+(aws_s3_bucket_website_configuration, aws_s3_bucket_public_access_block, \
+aws_s3_bucket_policy), never inline in aws_s3_bucket
+  * an aws_instance's inline `security_groups` takes group NAMES in EC2-Classic \
+only - use `vpc_security_group_ids` with IDs instead
 """
 
 

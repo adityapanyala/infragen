@@ -52,7 +52,8 @@ def _detect_frontend(directory: Path) -> FrontendSpec | None:
     pkg_file = directory / "package.json"
     if pkg_file.is_file():
         try:
-            pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
+            # utf-8-sig: tolerate the BOM that Windows editors/PowerShell add
+            pkg = json.loads(pkg_file.read_text(encoding="utf-8-sig"))
         except json.JSONDecodeError:
             return None
         deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}

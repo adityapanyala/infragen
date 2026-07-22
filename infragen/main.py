@@ -37,15 +37,134 @@ def _not_yet(feature: str, phase: int) -> None:
 
 
 @app.command()
-def deploy(dry_run: bool = typer.Option(False, "--dry-run", help="Generate everything, apply nothing")) -> None:
+def deploy(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Generate everything, apply nothing"),
+    provider: str = typer.Option("aws", "--provider", help="Target cloud: aws or gcp"),
+    path: str = typer.Argument(".", help="Project root to scan and deploy"),
+) -> None:
     """Scan the current project, generate Terraform, review, and deploy."""
-    _not_yet("deploy", 4)
+    from pathlib import Path
+
+    from infragen.agents import deployment_planner, review
+    from infragen.agents.orchestrator import run_generate, workspace_dir
+    from infragen.agents.project_scanner import describe_for_writer, scan_project
+    from infragen.tools import deployer, free_tier, terraform
+
+    if provider not in {"aws", "gcp"}:
+        console.print("[red]--provider must be aws or gcp[/red]")
+        raise typer.Exit(code=2)
+
+    spec, notes = scan_project(path)
+    for note in notes:
+        console.print(f"[yellow]WARN[/yellow] {note}")
+    if not spec.frontend and not spec.backend:
+        console.print("[red]No deployable app detected (no frontend or Python backend found).[/red]")
+        raise typer.Exit(code=1)
+
+    detected = []
+    if spec.frontend:
+        detected.append(f"{spec.frontend.framework} frontend at {spec.frontend.path}")
+    if spec.backend:
+        detected.append(f"{spec.backend.framework} backend at {spec.backend.path}")
+    console.print(f"detected: [cyan]{'; '.join(detected)}[/cyan]")
+
+    request = describe_for_writer(spec, provider)
+    with console.status("[dim]generating Terraform (agents working)...[/dim]"):
+        state = run_generate(request, path, provider=provider, app_spec=spec.as_dict())
+    for line in state.get("log", []):
+        console.print(f"[dim]{line}[/dim]")
+
+    violations = [f for f in state.get("guardrail_findings", []) if f["severity"] == "violation"]
+    if not state.get("validate_ok") or violations:
+        console.print("[red]Generation failed free-tier audit or terraform validate - aborting.[/red]")
+        raise typer.Exit(code=1)
+
+    workdir = workspace_dir(path)
+    with console.status("[dim]terraform plan...[/dim]"):
+        plan_result = terraform.plan(workdir)
+    if not plan_result.ok:
+        console.print(f"[red]terraform plan failed:[/red]\n{plan_result.output[-2000:]}")
+        raise typer.Exit(code=1)
+
+    audit = free_tier.audit_dir(workdir)
+    placeholder_outputs = {
+        "frontend_bucket_name": "(created after apply)",
+        "backend_public_ip": "(created after apply)",
+        "backend_ssh_user": "ubuntu",
+    }
+    preview_steps = deployment_planner.build_steps(spec, provider, placeholder_outputs, workdir)
+    review.render_review(console, terraform.summarize_plan(plan_result), audit, preview_steps)
+
+    if dry_run:
+        console.print(f"[cyan]--dry-run:[/cyan] nothing applied. Terraform saved in {workdir}")
+        raise typer.Exit()
+
+    if not typer.confirm("Deploy this?"):
+        console.print("aborted - nothing was created")
+        raise typer.Exit()
+
+    console.print("[bold]terraform apply[/bold] (this can take a few minutes)")
+    apply_result = terraform.apply(workdir)
+    if not apply_result.ok:
+        console.print(f"[red]terraform apply failed:[/red]\n{apply_result.output[-3000:]}")
+        raise typer.Exit(code=1)
+    console.print("[green]infrastructure created[/green]")
+
+    outputs = terraform.outputs(workdir)
+    try:
+        steps = deployment_planner.build_steps(spec, provider, outputs, workdir)
+    except deployment_planner.MissingOutputError as err:
+        console.print(f"[red]{err}[/red]")
+        console.print("Infrastructure is up but code deploy steps could not be built. "
+                      "Run [cyan]infragen destroy[/cyan] to tear down, or deploy manually.")
+        raise typer.Exit(code=1)
+    deployment_planner.save_steps(steps, workdir)
+
+    try:
+        deployer.execute(steps, console)
+    except deployer.StepFailedError as err:
+        console.print(f"[red]{err}[/red]")
+        console.print("Infrastructure is up; fix the issue and re-run [cyan]infragen deploy[/cyan] "
+                      "(idempotent) or [cyan]infragen destroy[/cyan] to tear down.")
+        raise typer.Exit(code=1)
+
+    console.print("\n[bold green]deployment complete[/bold green]")
+    for name, value in outputs.items():
+        console.print(f"  {name} = [cyan]{value}[/cyan]")
 
 
 @app.command()
-def destroy() -> None:
+def destroy(
+    path: str = typer.Argument(".", help="Project root previously deployed with infragen"),
+    yes: bool = typer.Option(False, "--yes", help="Skip the confirmation prompt"),
+) -> None:
     """Tear down everything infragen deployed for this project (with confirmation)."""
-    _not_yet("destroy", 4)
+    from infragen.agents.orchestrator import workspace_dir
+    from infragen.tools import terraform
+
+    workdir = workspace_dir(path)
+    if not (workdir / "main.tf").is_file():
+        console.print(f"[red]No infragen workspace found at {workdir}[/red]")
+        raise typer.Exit(code=1)
+
+    resources = terraform.state_list(workdir)
+    if not resources:
+        console.print("Nothing is deployed (state is empty).")
+        raise typer.Exit()
+
+    console.print("[bold]The following resources will be DESTROYED:[/bold]")
+    for address in resources:
+        console.print(f"  [red]{address}[/red]")
+    if not yes and not typer.confirm("Destroy all of the above?"):
+        console.print("aborted - nothing was destroyed")
+        raise typer.Exit()
+
+    console.print("[bold]terraform destroy[/bold] (this can take a few minutes)")
+    result = terraform.destroy(workdir)
+    if not result.ok:
+        console.print(f"[red]terraform destroy failed:[/red]\n{result.output[-3000:]}")
+        raise typer.Exit(code=1)
+    console.print("[green]all resources destroyed - you will not be billed[/green]")
 
 
 @app.command()

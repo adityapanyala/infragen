@@ -135,6 +135,14 @@ def outputs(cwd: str | Path) -> dict[str, str]:
         return {}
 
 
+def state_list(cwd: str | Path) -> list[str]:
+    """Resource addresses currently tracked in state (empty when no state)."""
+    result = _run(["state", "list", "-no-color"], cwd)
+    if not result.ok:
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
 def tflint(cwd: str | Path) -> TerraformResult | None:
     """Run tflint if installed; None when unavailable (it's optional)."""
     exe = tflint_path()

@@ -24,13 +24,20 @@ def workspace_dir(project_root: str | Path = ".") -> Path:
     return (Path(project_root) / config.WORKSPACE_DIR).resolve()
 
 
-def run_generate(request: str, project_root: str | Path = ".") -> InfraGenState:
+def run_generate(
+    request: str,
+    project_root: str | Path = ".",
+    *,
+    provider: str | None = None,
+    app_spec: dict | None = None,
+) -> InfraGenState:
     """Run the tf_write -> guardrail -> validate loop; returns final state."""
     graph = build_generate_graph()
     initial: InfraGenState = {
         "request": request,
-        "provider": detect_provider(request),
+        "provider": provider or detect_provider(request),
         "workdir": str(workspace_dir(project_root)),
+        "app_spec": app_spec,
         "attempts": 0,
         "feedback": [],
         "log": [],
