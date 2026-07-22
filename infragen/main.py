@@ -46,6 +46,7 @@ def _main(ctx: typer.Context, version: bool = typer.Option(False, "--version", h
 def deploy(
     dry_run: bool = typer.Option(False, "--dry-run", help="Generate everything, apply nothing"),
     provider: str = typer.Option("aws", "--provider", help="Target cloud: aws or gcp"),
+    regenerate: bool = typer.Option(False, "--regenerate", help="Regenerate Terraform even if .infragen/main.tf exists"),
     path: str = typer.Argument(".", help="Project root to scan and deploy"),
 ) -> None:
     """Scan the current project, generate Terraform, review, and deploy."""
@@ -74,19 +75,38 @@ def deploy(
         detected.append(f"{spec.backend.framework} backend at {spec.backend.path}")
     console.print(f"detected: [cyan]{'; '.join(detected)}[/cyan]")
 
-    request = describe_for_writer(spec, provider)
-    with console.status("[dim]generating Terraform (agents working)...[/dim]"):
-        state = run_generate(request, path, provider=provider, app_spec=spec.as_dict())
-    for line in state.get("log", []):
-        console.print(f"[dim]{line}[/dim]")
-
-    violations = [f for f in state.get("guardrail_findings", []) if f["severity"] == "violation"]
-    if not state.get("validate_ok") or violations:
-        console.print("[red]Generation failed free-tier audit or terraform validate - aborting.[/red]")
-        raise typer.Exit(code=1)
-
     workdir = workspace_dir(path)
+    existing_tf = (workdir / "main.tf").is_file()
+
+    if existing_tf and not regenerate:
+        # Idempotent redeploy: reuse the Terraform that already manages this
+        # stack. Regenerating would rename resources and churn the whole stack.
+        console.print(f"reusing existing [cyan]{workdir / 'main.tf'}[/cyan] "
+                      "(pass [cyan]--regenerate[/cyan] to generate fresh Terraform)")
+    else:
+        instance_type = "e2-micro"
+        if provider == "aws" and spec.backend:
+            from infragen.tools import aws_info
+
+            with console.status("[dim]checking free-tier eligible instance types for this account...[/dim]"):
+                instance_type = aws_info.preferred_instance_type()
+            console.print(f"free-tier eligible instance type: [cyan]{instance_type}[/cyan]")
+
+        request = describe_for_writer(spec, provider, instance_type=instance_type)
+        with console.status("[dim]generating Terraform (agents working)...[/dim]"):
+            state = run_generate(request, path, provider=provider, app_spec=spec.as_dict())
+        for line in state.get("log", []):
+            console.print(f"[dim]{line}[/dim]")
+
+        violations = [f for f in state.get("guardrail_findings", []) if f["severity"] == "violation"]
+        if not state.get("validate_ok") or violations:
+            console.print("[red]Generation failed free-tier audit or terraform validate - aborting.[/red]")
+            raise typer.Exit(code=1)
     with console.status("[dim]terraform plan...[/dim]"):
+        init_result = terraform.init(workdir)
+        if not init_result.ok:
+            console.print(f"[red]terraform init failed:[/red]\n{init_result.output[-2000:]}")
+            raise typer.Exit(code=1)
         plan_result = terraform.plan(workdir)
     if not plan_result.ok:
         console.print(f"[red]terraform plan failed:[/red]\n{plan_result.output[-2000:]}")

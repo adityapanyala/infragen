@@ -67,9 +67,11 @@ AWS_FREE_TIER_RULES: list[FreeTierRule] = [
     FreeTierRule(
         resource_type="aws_instance",
         attribute="instance_type",
-        allowed_values=("t2.micro", "t3.micro"),
-        note="AWS free tier covers 750 hrs/month of t2.micro (t3.micro in regions without t2).",
-        suggestion="t2.micro",
+        allowed_values=("t2.micro", "t3.micro", "t3a.micro", "t4g.micro"),
+        note="Free tier EC2 eligibility is account-specific since the 2025 plan change; "
+             "micro burstable types are the safe set. infragen queries the live eligible "
+             "list at deploy time (tools/aws_info.py).",
+        suggestion="t3.micro",
     ),
     FreeTierRule(
         resource_type="aws_db_instance",

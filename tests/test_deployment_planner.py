@@ -28,13 +28,26 @@ OUTPUTS = {
 }
 
 
+def _without_key_perm(steps):
+    return [s for s in steps if "SSH key permissions" not in s.description]
+
+
 def test_fullstack_aws_steps_in_order():
-    steps = build_steps(_fullstack_spec(), "aws", OUTPUTS, "/proj/.infragen")
+    steps = _without_key_perm(build_steps(_fullstack_spec(), "aws", OUTPUTS, "/proj/.infragen"))
     descriptions = [s.description for s in steps]
     assert "build frontend" in descriptions[0]
     assert "s3://my-bucket" in descriptions[1]
     assert "54.1.2.3" in descriptions[2]
-    assert "start fastapi" in descriptions[3]
+    assert "upload backend code" in descriptions[3]
+    assert "start fastapi" in descriptions[4]
+
+
+def test_backend_deploy_includes_key_permission_hardening():
+    steps = build_steps(_fullstack_spec(), "aws", OUTPUTS, "/proj/.infragen")
+    perm_steps = [s for s in steps if "SSH key permissions" in s.description]
+    assert perm_steps, "expected key-permission steps before ssh/scp"
+    first_ssh_index = next(i for i, s in enumerate(steps) if s.argv[0] in ("scp", "ssh"))
+    assert all(steps.index(p) < first_ssh_index for p in perm_steps)
 
 
 def test_s3_sync_command_correct():
@@ -52,6 +65,15 @@ def test_uvicorn_module_derived_from_entry_point():
     assert "uvicorn app.main:app" in ssh_step.argv[-1]
 
 
+def test_key_permission_steps_per_platform():
+    from infragen.agents.deployment_planner import _key_permission_steps
+
+    windows_steps = _key_permission_steps("k.pem", windows=True)
+    assert windows_steps[0].argv[0] == "icacls"
+    posix_steps = _key_permission_steps("k.pem", windows=False)
+    assert posix_steps[0].argv[:2] == ["chmod", "600"]
+
+
 def test_missing_bucket_output_raises():
     outputs = {k: v for k, v in OUTPUTS.items() if k != "frontend_bucket_name"}
     with pytest.raises(MissingOutputError):
@@ -63,7 +85,7 @@ def test_backend_only_no_frontend_steps():
     spec.frontend = None
     steps = build_steps(spec, "aws", OUTPUTS, "/proj/.infragen")
     assert all("frontend" not in s.description for s in steps)
-    assert len(steps) == 2
+    assert len(_without_key_perm(steps)) == 3
 
 
 def test_gcp_uses_gsutil():

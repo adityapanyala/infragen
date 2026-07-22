@@ -22,7 +22,7 @@ def scan_project(root: str | Path = ".") -> tuple[AppSpec, list[str]]:
     return spec, notes
 
 
-def describe_for_writer(spec: AppSpec, provider: str) -> str:
+def describe_for_writer(spec: AppSpec, provider: str, instance_type: str = "t3.micro") -> str:
     """Build the TF Writer request for a full app deploy, including the exact
     terraform outputs the deployment steps rely on."""
     parts: list[str] = ["Deploy this application to the free tier:"]
@@ -48,7 +48,8 @@ def describe_for_writer(spec: AppSpec, provider: str) -> str:
         parts.append(
             f"- Python backend: {b.framework} app at '{b.path}', entry point '{b.entry_point}', "
             f"listening on port {b.port}. Host it on "
-            + (f"a t2.micro EC2 instance (ubuntu AMI via data source) with a security group "
+            + (f"a {instance_type} EC2 instance (ubuntu AMI via data source; pick the AMI "
+               f"architecture matching the instance type) with a security group "
                f"allowing inbound tcp {b.port} and 22. Create a tls_private_key + aws_key_pair "
                f"and write the private key to a local_file named 'infragen_key.pem' with the "
                f"file permission 0600." if provider == "aws"

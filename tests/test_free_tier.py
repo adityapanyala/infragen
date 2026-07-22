@@ -27,7 +27,7 @@ def test_large_instance_flagged_with_suggestion():
     violation = result.violations[0]
     assert violation.resource_address == "aws_instance.web"
     assert violation.actual_value == "m5.4xlarge"
-    assert violation.suggestion == "t2.micro"
+    assert violation.suggestion == "t3.micro"
 
 
 def test_paid_rds_class_flagged():

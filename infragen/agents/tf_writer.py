@@ -37,11 +37,15 @@ or variables with defaults where a real value is required, e.g. an AMI data sour
 - Target AWS provider ~> 5.0 syntax. NEVER use removed/deprecated forms:
   * use data "aws_subnets" (NOT "aws_subnet_ids" - removed)
   * use resource "aws_s3_object" (NOT "aws_s3_bucket_object" - deprecated)
-  * configure bucket ACLs/website/versioning via their own resources \
-(aws_s3_bucket_website_configuration, aws_s3_bucket_public_access_block, \
-aws_s3_bucket_policy), never inline in aws_s3_bucket
+  * NEVER set `acl` on aws_s3_bucket and NEVER use aws_s3_bucket_acl - modern \
+buckets enforce BucketOwnerEnforced ownership and reject ALL ACLs. Make a bucket \
+public ONLY via aws_s3_bucket_public_access_block (all four settings false) + \
+aws_s3_bucket_policy allowing s3:GetObject. Website config via \
+aws_s3_bucket_website_configuration, versioning via aws_s3_bucket_versioning
   * an aws_instance's inline `security_groups` takes group NAMES in EC2-Classic \
 only - use `vpc_security_group_ids` with IDs instead
+  * `aws_s3_bucket.*.website_endpoint` is ALWAYS NULL in provider v5 - the \
+website URL must come from aws_s3_bucket_website_configuration.<name>.website_endpoint
 """
 
 
