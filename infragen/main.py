@@ -71,14 +71,68 @@ def translate(
 
 @app.command()
 def validate(path: str = typer.Argument(".", help="Directory containing Terraform")) -> None:
-    """Run terraform validate + tflint on a directory."""
-    _not_yet("validate", 2)
+    """Run terraform validate + free-tier audit + tflint on a directory."""
+    from infragen.tools import free_tier, terraform
+
+    exit_code = 0
+
+    tf_result = terraform.validate(path)
+    if tf_result.ok:
+        console.print("[green]PASS[/green] terraform validate")
+    else:
+        exit_code = 1
+        console.print("[red]FAIL[/red] terraform validate:")
+        for error in tf_result.errors or [tf_result.output]:
+            console.print(f"    [red]{error}[/red]")
+
+    audit = free_tier.audit_dir(path)
+    if audit.passed and not audit.warnings:
+        console.print("[green]PASS[/green] free-tier audit")
+    for finding in audit.violations:
+        exit_code = 1
+        suffix = f" -> use [cyan]{finding.suggestion}[/cyan]" if finding.suggestion else ""
+        console.print(f"[red]FAIL[/red] {finding.resource_address}: {finding.message}{suffix}")
+    for finding in audit.warnings:
+        console.print(f"[yellow]WARN[/yellow] {finding.resource_address}: {finding.message}")
+
+    lint = terraform.tflint(path)
+    if lint is None:
+        console.print("[dim]tflint not installed - skipped (optional)[/dim]")
+    elif lint.ok:
+        console.print("[green]PASS[/green] tflint")
+    else:
+        console.print("[yellow]WARN[/yellow] tflint findings:")
+        for error in lint.errors:
+            console.print(f"    [yellow]{error}[/yellow]")
+
+    raise typer.Exit(code=exit_code)
 
 
 @app.command()
 def doctor() -> None:
     """Check that terraform / aws / gcloud are installed and authenticated."""
-    _not_yet("doctor", 2)
+    from rich.table import Table
+
+    from infragen.tools import doctor as doctor_tool
+
+    checks = doctor_tool.run_all()
+    table = Table(title="infragen doctor", show_lines=False)
+    table.add_column("check")
+    table.add_column("status")
+    table.add_column("detail")
+
+    for check in checks:
+        status = "[green]OK[/green]" if check.ok else (
+            "[red]MISSING[/red]" if check.required else "[yellow]optional[/yellow]"
+        )
+        detail = check.detail if check.ok else f"{check.detail}\n[dim]{check.fix_hint}[/dim]"
+        table.add_row(check.name, status, detail)
+    console.print(table)
+
+    required_ok = all(c.ok for c in checks if c.required)
+    if not doctor_tool.cloud_ready(checks):
+        console.print("[yellow]No cloud CLI is authenticated — deploys will fail until aws or gcloud is set up.[/yellow]")
+    raise typer.Exit(code=0 if required_ok else 1)
 
 
 if __name__ == "__main__":
