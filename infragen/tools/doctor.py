@@ -39,12 +39,19 @@ def check_terraform() -> CheckResult:
 
 
 def check_groq_key() -> CheckResult:
-    if os.getenv("GROQ_API_KEY", "").strip():
+    # Importing config loads the .env lookup chain (project, package, home) -
+    # checking os.environ directly would false-negative when the key lives in
+    # a .env file.
+    from infragen import config
+
+    try:
+        config.get_groq_api_key()
         return CheckResult("groq api key", True, "GROQ_API_KEY is set")
-    return CheckResult(
-        "groq api key", False, "GROQ_API_KEY not set",
-        "Free key at https://console.groq.com/keys - put it in .env",
-    )
+    except config.MissingAPIKeyError:
+        return CheckResult(
+            "groq api key", False, "GROQ_API_KEY not set",
+            "Free key at https://console.groq.com/keys - put it in .env",
+        )
 
 
 def check_aws() -> CheckResult:

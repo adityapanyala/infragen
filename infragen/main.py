@@ -31,6 +31,60 @@ app = typer.Typer(
 console = Console()
 
 
+def _require_api_key() -> None:
+    """Abort with setup instructions when the user has no Groq API key.
+
+    Every user brings their OWN key - infragen never ships or shares one.
+    """
+    from rich.panel import Panel
+
+    from infragen import config
+
+    try:
+        config.get_groq_api_key()
+    except config.MissingAPIKeyError:
+        console.print(Panel(
+            "InfraGen needs [bold]your own[/bold] Groq API key (free, no credit card):\n\n"
+            "  1. Create one at [cyan]https://console.groq.com/keys[/cyan]\n"
+            "  2. In your project folder, create a file named [cyan].env[/cyan] containing:\n\n"
+            "         GROQ_API_KEY=gsk_your_key_here\n\n"
+            "     (or set it once globally in [cyan]~/.infragen.env[/cyan])\n\n"
+            "  Keep the key private - never commit .env to git.",
+            title="setup required: Groq API key",
+            border_style="red",
+        ))
+        raise typer.Exit(code=1)
+
+
+def _require_cloud_auth(provider: str) -> None:
+    """Abort with setup instructions when the target cloud CLI isn't ready."""
+    from rich.panel import Panel
+
+    from infragen.tools import doctor as doctor_tool
+
+    check = doctor_tool.check_aws() if provider == "aws" else doctor_tool.check_gcloud()
+    if check.ok:
+        return
+    steps = (
+        "  1. Install the AWS CLI: [cyan]https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html[/cyan]\n"
+        "  2. Sign up / sign in to [bold]your own[/bold] AWS account (free tier)\n"
+        "  3. Run [cyan]aws configure[/cyan] with an access key from YOUR account"
+        if provider == "aws" else
+        "  1. Install the gcloud CLI: [cyan]https://cloud.google.com/sdk/docs/install[/cyan]\n"
+        "  2. Sign in to [bold]your own[/bold] Google Cloud account (free tier)\n"
+        "  3. Run [cyan]gcloud auth login[/cyan] and [cyan]gcloud auth application-default login[/cyan]"
+    )
+    console.print(Panel(
+        f"Deploying to {provider} requires the {check.name} to be installed and "
+        f"authenticated with [bold]your own[/bold] account.\n"
+        f"Current status: [red]{check.detail}[/red]\n\n{steps}\n\n"
+        f"Run [cyan]infragen doctor[/cyan] to re-check everything.",
+        title=f"setup required: {provider} credentials",
+        border_style="red",
+    ))
+    raise typer.Exit(code=1)
+
+
 @app.callback()
 def _main(ctx: typer.Context, version: bool = typer.Option(False, "--version", help="Show version")) -> None:
     if version:
@@ -39,6 +93,7 @@ def _main(ctx: typer.Context, version: bool = typer.Option(False, "--version", h
     if ctx.invoked_subcommand is None:
         from infragen import repl
 
+        _require_api_key()
         repl.run()
 
 
@@ -60,6 +115,10 @@ def deploy(
     if provider not in {"aws", "gcp"}:
         console.print("[red]--provider must be aws or gcp[/red]")
         raise typer.Exit(code=2)
+
+    _require_api_key()
+    if not dry_run:
+        _require_cloud_auth(provider)
 
     spec, notes = scan_project(path)
     for note in notes:
@@ -193,6 +252,26 @@ def destroy(
         console.print("aborted - nothing was destroyed")
         raise typer.Exit()
 
+    # Buckets with objects make terraform destroy fail (BucketNotEmpty) -
+    # empty them first so teardown always completes.
+    import re as _re
+    import subprocess as _subprocess
+
+    for address in resources:
+        if address.startswith(("aws_s3_bucket.", "google_storage_bucket.")):
+            shown = terraform.state_show(workdir, address)
+            match = _re.search(r'\b(?:bucket|name)\s+=\s+"([^"]+)"', shown)
+            if not match:
+                continue
+            bucket = match.group(1)
+            console.print(f"emptying bucket [cyan]{bucket}[/cyan] so it can be destroyed")
+            empty_cmd = (
+                f'aws s3 rm "s3://{bucket}" --recursive'
+                if address.startswith("aws_s3_bucket.")
+                else f'gsutil -m rm -r "gs://{bucket}/**"'
+            )
+            _subprocess.run(empty_cmd, shell=True, capture_output=True, text=True)
+
     console.print("[bold]terraform destroy[/bold] (this can take a few minutes)")
     result = terraform.destroy(workdir)
     if not result.ok:
@@ -208,6 +287,7 @@ def explain(path: str = typer.Argument(..., help="Path to a .tf file or director
 
     from infragen.agents import explainer
 
+    _require_api_key()
     try:
         with console.status("[dim]reading and explaining...[/dim]"):
             summary = explainer.explain(path)
@@ -235,6 +315,7 @@ def translate(
         console.print("[red]--to must be aws or gcp[/red]")
         raise typer.Exit(code=2)
 
+    _require_api_key()
     try:
         with console.status("[dim]translating...[/dim]"):
             result = translator.translate(path, to)

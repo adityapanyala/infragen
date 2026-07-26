@@ -31,11 +31,17 @@ Free-tier users get surprise bills from two things: resources that were never fr
 
 ```bash
 pip install -e ".[dev]"        # from a clone (PyPI release planned)
-cp .env.example .env           # add your free Groq API key (console.groq.com/keys)
+cp .env.example .env           # add YOUR OWN free Groq API key (console.groq.com/keys)
 infragen doctor                # verify terraform + aws/gcloud are ready
 ```
 
-Prerequisites: Python 3.11+, [Terraform](https://developer.hashicorp.com/terraform/install), and an authenticated `aws` or `gcloud` CLI.
+**Bring your own accounts** — infragen ships no credentials. You need:
+
+- Python 3.11+ and [Terraform](https://developer.hashicorp.com/terraform/install)
+- your own **Groq API key** (free, no credit card) in a `.env` file in your project, or globally in `~/.infragen.env`
+- your own **AWS** account with the CLI authenticated (`aws configure`), or **GCP** with `gcloud auth login` — deploys go to *your* cloud account, on its free tier
+
+The CLI checks all of this up front and prints setup instructions for anything missing.
 
 ## Usage
 

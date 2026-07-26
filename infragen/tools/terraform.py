@@ -135,6 +135,12 @@ def outputs(cwd: str | Path) -> dict[str, str]:
         return {}
 
 
+def state_show(cwd: str | Path, address: str) -> str:
+    """The rendered attributes of one resource in state ("" when absent)."""
+    result = _run(["state", "show", "-no-color", address], cwd)
+    return result.stdout if result.ok else ""
+
+
 def state_list(cwd: str | Path) -> list[str]:
     """Resource addresses currently tracked in state (empty when no state)."""
     result = _run(["state", "list", "-no-color"], cwd)

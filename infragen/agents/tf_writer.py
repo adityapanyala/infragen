@@ -46,6 +46,8 @@ aws_s3_bucket_website_configuration, versioning via aws_s3_bucket_versioning
 only - use `vpc_security_group_ids` with IDs instead
   * `aws_s3_bucket.*.website_endpoint` is ALWAYS NULL in provider v5 - the \
 website URL must come from aws_s3_bucket_website_configuration.<name>.website_endpoint
+  * always set `force_destroy = true` on aws_s3_bucket / google_storage_bucket \
+so teardown works even when the bucket has objects
 """
 
 
