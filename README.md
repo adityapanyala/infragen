@@ -147,6 +147,7 @@ infragen> exit
 
 | Symptom | Fix |
 |---|---|
+| `infragen` is not recognized as a command | pip's scripts folder isn't on PATH. Use `python -m infragen` instead, or install with `pipx install infragen` (puts CLIs on PATH reliably), or add the folder printed by `python -c "import sysconfig; print(sysconfig.get_path('scripts'))"` to your PATH |
 | Red "setup required" panel | Follow its instructions — missing Groq key or cloud CLI auth |
 | ssh/scp step fails right after first deploy | The instance may still be booting (~90s). Re-run `infragen deploy` — it's idempotent |
 | `BACKEND_FAILED` + log tail in the start step | Your app crashed on the server; the tail of `app.log` is printed — fix and redeploy |

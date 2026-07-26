@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "infragen"
-version = "0.1.0"
+version = "0.1.1"
 description = "Multi-agent CLI that generates Terraform and deploys full-stack apps to AWS/GCP free tier"
 readme = "README.md"
 requires-python = ">=3.11"
