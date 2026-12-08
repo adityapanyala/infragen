@@ -58,7 +58,8 @@ def test_fullstack_repo_detects_both(tmp_path):
     _write(tmp_path / "backend" / "main.py", "from fastapi import FastAPI\napp = FastAPI()\n")
     _write(tmp_path / "backend" / "Dockerfile", "FROM python:3.11\n")
     spec = scan(tmp_path)
-    assert spec.frontend is not None and spec.backend is not None
+    assert spec.frontend is not None
+    assert spec.backend is not None
     assert spec.backend.has_dockerfile is True
 
 
